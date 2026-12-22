@@ -1,4 +1,4 @@
-# Seed Event Live · 现场预约实时大屏
+# Live Order Dashboard · 现场采购预约实时大屏
 
 用一台电脑和几部手机演示现场预约。参与者在手机上选择名称、填写数量，投影端同步显示累计量和最近的提交。适合在可信局域网里做活动演练、课堂演示，或学习 Flask 和 Socket.IO 的事件推送。
 
@@ -9,8 +9,8 @@
 准备 Git 和 Python，推荐 Python 3.13。大屏浏览器需要能访问 BootCDN 加载 Socket.IO 4.7.2。无需 Node.js 或数据库。
 
 ```bash
-git clone https://github.com/muyang478/seed-event-live.git
-cd seed-event-live
+git clone https://github.com/muyang478/live-order-dashboard.git
+cd live-order-dashboard
 ```
 
 ### Windows PowerShell
