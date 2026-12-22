@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+    <html>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>大屏控制中心</title>
+        <style>
+            body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; margin-top: 50px; background-color: #f4f4f9; }
+            h2 { color: #333; }
+            p { color: #666; margin-bottom: 30px; }
+            button { padding: 15px 30px; font-size: 18px; font-weight: bold; background-color: #ff4757; color: white; border: none; border-radius: 8px; cursor: pointer; box-shadow: 0 4px 6px rgba(255, 71, 87, 0.3); transition: all 0.2s; }
+            button:hover { background-color: #ff6b81; transform: translateY(-2px); }
+            button:active { background-color: #ff4757; transform: translateY(0); }
+        </style>
+    </head>
+    <body>
+        <h2>大会大屏控制中心</h2>
+        <p>点击下方按钮将大屏和数据恢复到初始状态</p>
+        <button onclick="resetSystem()">一键复位重置</button>
+
+        <script>
+            function resetSystem() {
+                // 1. 弹出密码输入框
+                let pwd = prompt("🛑 警告：重置操作不可逆！\n请输入管理员密码：");
+
+                // 如果用户点击了取消，或者什么都没输入
+                if (pwd === null || pwd.trim() === "") {
+                    return;
+                }
+
+                // 2. 再次确认
+                if(confirm("确定要清空所有预约数据并重置大屏吗？")) {
+                    // 3. 将密码发送给后端验证
+                    fetch('/api_reset', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({ password: pwd })
+                    })
+                    .then(res => res.json())
+                    .then(data => {
+                        if(data.status === 'success') {
+                            alert("✅ " + data.msg);
+                        } else {
+                            alert("❌ " + data.msg);
+                        }
+                    })
+                    .catch(err => alert("重置请求失败，请检查网络！"));
+                }
+            }
+        </script>
+    </body>
+    </html>

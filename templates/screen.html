@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>年度预约量实时汇总</title>
+    <script src="https://cdn.bootcdn.net/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        /* ==================== 1. 全局布局 ==================== */
+        body {
+            margin: 0; padding: 0;
+            background-color: #000;
+            height: 100vh; width: 100vw;
+            overflow: hidden;
+            font-family: 'Microsoft YaHei', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* ==================== 2. 主容器 ==================== */
+        #main-box {
+            background: linear-gradient(90deg,#d2edff,#f5fbff 73.8%,#154379 73.8%);
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            color: white;
+            box-shadow: 0 0 5vh rgba(0,0,0,0.5);
+        }
+
+        /* ==================== 3. 左、中、右板块布局 ==================== */
+        .section {
+            height: 100%;
+            padding: 1vh;
+            box-sizing: border-box;
+            border-right: 0.1vh solid rgba(0, 0, 0, 0.1);
+        }
+
+        /* --- [左侧] 板块 (倒计时) --- */
+        .left-panel {
+            flex:2.78;
+            position: relative;
+            background: rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* --- [中间] 板块 (放数字) --- */
+        .center-panel {
+            flex: 4.6;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.1);
+            padding-bottom: 0;
+        }
+
+        /* --- [右侧] 板块 (放列表) --- */
+        .right-panel {
+            flex: 2.62;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            background-color: rgba(0, 0, 0, 0.1);
+        }
+
+        /* ==================== 4. 内部元素 ==================== */
+
+        h3 {
+            font-size: 5vh;
+            margin-top: 1vh;
+            margin-bottom: 3vh;
+            color: #0a55b0;
+            text-align: center;
+            letter-spacing: 0.2vh;
+            text-shadow: 0.2vh 0.2vh 0.4vh rgba(0,0,0,0.3);
+        }
+
+        .right-panel h2 {
+            font-size: 4vh;
+            color: #ff9800;
+            text-align: center;
+            border-bottom: 0.2vh solid #ff9800;
+            padding-bottom: 1vh;
+            margin-top: 18vh;
+            margin-bottom: 3vh;
+            text-shadow: 0.1vh 0.1vh 0.3vh rgba(0,0,0,0.8);
+        }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(2vh); } to { opacity: 1; transform: translateY(0); } }
+
+        /* ==================== 5. 右侧列表 (滚动区域) ==================== */
+        #dealer-list {
+            flex: none;
+            height: 50vh;
+            overflow: hidden;
+            padding: 0 1vh;
+        }
+
+        .list-item {
+            display: flex;
+            justify-content: space-between;
+            background: linear-gradient(90deg, rgba(32, 160, 255, 0.4), rgba(32, 160, 255, 0));
+            padding: 1.5vh 1.5vh;
+            margin-bottom: 1.5vh;
+            border-left: 0.4vh solid #00d2ff;
+            border-radius: 0.4vh;
+            font-size: 2.5vh;
+            animation: slideIn 0.5s ease-out;
+            text-shadow: 0.1vh 0.1vh 0.2vh black;
+        }
+
+        .item-name { color: #fff; font-weight: bold; }
+        .item-amount { color: #ffeb3b; font-weight: bold; }
+
+        @keyframes slideIn { from { opacity: 0; transform: translateX(5vh); } to { opacity: 1; transform: translateX(0); } }
+
+        #loading { position: absolute; top: 1vh; left: 1vh; color: #333; font-size: 1.5vh; z-index: 999; font-weight: bold; }
+
+        /* ==================== 6. 拟物化机械滚轮特效 ==================== */
+        .ticker-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 1.4vh;
+            margin-bottom: 1vh;
+            padding: 1.5vh 2.5vh;
+            background: linear-gradient(to bottom, #eac47e 0%, #d7961c 100%);
+            border-radius: 2vh;
+            border: 0.2vh solid #ffdd00;
+            box-shadow:
+                0 1vh 3vh rgba(49, 49, 49, 0.8),
+                inset 0 0.2vh 0.5vh rgba(255, 255, 255, 0.32),
+                inset 0 -0.5vh 1.5vh rgba(0, 0, 0, 0.71);
+            position: relative;
+        }
+
+        .ticker-container::before {
+            content: ""; position: absolute; top:0; left:0; right:0; bottom:0;
+            border-radius: 2vh; pointer-events: none;
+            background: repeating-linear-gradient(90deg, rgba(255,215,0,0.05) 0px, rgba(0,0,0,0.05) 2px, rgba(255,215,0,0.05) 4px);
+        }
+
+        .ticker-window {
+            width: 16vh;
+            height: 20vh;
+            background: linear-gradient(to bottom, #725b27 0%, #fcd88c 30%, #fdf6d0 50%, #af9130 70%, #705926 100%);
+            border: 0.4vh solid #ffe158;
+            border-radius: 1.2vh;
+            box-shadow:
+                0 0 1.5vh rgba(255, 215, 0, 0.6),
+                inset 0 0.5vh 0.5vh rgba(255, 255, 240, 0.8),
+                inset 0 -0.5vh 0.3vh rgba(59, 48, 25, 0.7),
+                inset 0 0 0.1vh rgba(0,0,0,0.5);
+            overflow: hidden;
+            position: relative;
+        }
+
+
+        .ticker-window::after {
+            content: "";
+            position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.47) 0%, rgba(255, 255, 255, 0.24) 40%, rgba(255, 255, 255, 0.33) 60%, rgba(252, 252, 247, 0.45) 100%);
+            z-index: 5;
+            pointer-events: none;
+            border-radius: 0.8vh;
+            border: 0.1vh solid rgba(255,255,255,0.3);
+        }
+
+        .ticker-strip {
+            display: flex;
+            flex-direction: column;
+            transform: translateY(0);
+            /* 修改：调整滚轮最终停止时的动画缓动效果 */
+            transition: transform 1.5s cubic-bezier(0.25, 1, 0.5, 1);
+            will-change: transform;
+            width: 100%;
+        }
+
+        .ticker-digit {
+            height: 20vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 17vh;
+            font-family: 'Arial Black', sans-serif;
+            color: #fffde7;
+            text-shadow:
+                0 0.4vh 0.6vh rgba(0,0,0,0.8),
+                0 0 1vh rgba(255, 223, 100, 0.8),
+                0 0 2vh rgba(255, 215, 0, 0.5);
+            background: linear-gradient(to bottom, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0) 25%, rgba(0,0,0,0) 75%, rgba(0,0,0,0.6) 100%);
+        }
+
+        .ticker-strip.rolling {
+            transition: none;
+            /* 修改：减慢每个数字滚动的速度，原为0.7s，现改为1.5s */
+            animation: infinite-roll 1.5s linear infinite;
+            filter: blur(3px);
+        }
+
+        @keyframes infinite-roll {
+            0% { transform: translateY(0); }
+            100% { transform: translateY(-50%); }
+        }
+
+        .unit-text {
+            font-size: 8vh;
+            background: linear-gradient(to bottom, #fff 0%, #ffd700 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-left: 1.5vh;
+            font-weight: bold;
+            filter: drop-shadow(0 0.2vh 0.3vh rgba(0,0,0,0.8));
+            font-family: 'Microsoft YaHei', sans-serif;
+        }
+
+/* ==================== 7. 倒计时滚轮特效 (适配浅蓝背景) ==================== */
+        .cd-window {
+            width: 8vh;
+            height: 12vh;
+            overflow: hidden;
+            position: relative;
+            background: linear-gradient(to bottom, #b3d9ff 0%, #e6f3ff 30%, #ffffff 50%, #e6f3ff 70%, #b3d9ff 100%);
+            border: 0.2vh solid #80cbff;
+            border-radius: 1vh;
+            margin: 0 0.3vh;
+            box-shadow: inset 0 0.5vh 1vh rgba(0, 80, 150, 0.15), 0 0.5vh 1vh rgba(0, 120, 255, 0.1);
+        }
+
+        .cd-window::after {
+            content: "";
+            position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0.2) 40%, rgba(255, 255, 255, 0.4) 60%, rgba(255, 255, 255, 0) 100%);
+            z-index: 5;
+            pointer-events: none;
+            border-radius: 0.8vh;
+        }
+
+        .cd-strip {
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.4s cubic-bezier(0.25, 1, 0.5, 1);
+            will-change: transform;
+        }
+
+        .cd-digit {
+            height: 12vh;
+            flex-shrink: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 8vh;
+            font-family: 'Arial Black', sans-serif;
+            color: #0a55b0;
+            text-shadow: 0 0.2vh 0.2vh rgba(255,255,255,0.9), 0 0.3vh 0.5vh rgba(0,0,0,0.15);
+            background: linear-gradient(to bottom, rgba(130, 190, 255, 0.3) 0%, rgba(255,255,255,0) 25%, rgba(255,255,255,0) 75%, rgba(130, 190, 255, 0.3) 100%);
+        }
+
+        .cd-colon {
+            font-size: 8vh;
+            font-weight: bold;
+            color: #0a55b0;
+            font-family: 'Arial Black', sans-serif;
+            margin: 0 0.5vh;
+            text-shadow: 0 0.2vh 0.2vh rgba(255,255,255,0.9), 0 0.3vh 0.5vh rgba(0,0,0,0.15);
+            line-height: 12vh;
+            animation: cd-blink 1s infinite;
+        }
+
+        @keyframes cd-blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+    </style>
+</head>
+<body>
+    <div id="start-overlay" style="position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.9); color:white; display:flex; justify-content:center; align-items:center; z-index:9999; font-size:4vh; cursor:pointer;">
+    点击屏幕进入大屏系统
+    </div>
+
+    <div id="loading">正在连接服务器...</div>
+
+    <div id="main-box">
+        <div class="section left-panel">
+            <div id="countdown-box" style="display: flex; flex-direction: column; align-items: center; background: rgba(255,255,255,0.1); padding: 3vh; border-radius: 2vh; border: 0.2vh solid rgba(192,191,191,0.5); box-shadow: 0 1vh 2vh rgba(0,100,200,0.16); backdrop-filter: blur(10px);">
+                <div style="font-size: 4vh; color: #0a55b0; font-weight: bold; letter-spacing: 0.5vh; margin-bottom: 2vh; text-shadow: 0 0.2vh 0.4vh rgba(255,255,255,0.9);">倒计时</div>
+
+                <div style="display: flex; align-items: center;">
+                    <div class="cd-window"><div class="cd-strip" id="cd-m1"><div class="cd-digit">0</div><div class="cd-digit">1</div><div class="cd-digit">2</div><div class="cd-digit">3</div><div class="cd-digit">4</div><div class="cd-digit">5</div><div class="cd-digit">6</div><div class="cd-digit">7</div><div class="cd-digit">8</div><div class="cd-digit">9</div></div></div>
+                    <div class="cd-window"><div class="cd-strip" id="cd-m2"><div class="cd-digit">0</div><div class="cd-digit">1</div><div class="cd-digit">2</div><div class="cd-digit">3</div><div class="cd-digit">4</div><div class="cd-digit">5</div><div class="cd-digit">6</div><div class="cd-digit">7</div><div class="cd-digit">8</div><div class="cd-digit">9</div></div></div>
+
+                    <div class="cd-colon">:</div>
+
+                    <div class="cd-window"><div class="cd-strip" id="cd-s1"><div class="cd-digit">0</div><div class="cd-digit">1</div><div class="cd-digit">2</div><div class="cd-digit">3</div><div class="cd-digit">4</div><div class="cd-digit">5</div><div class="cd-digit">6</div><div class="cd-digit">7</div><div class="cd-digit">8</div><div class="cd-digit">9</div></div></div>
+                    <div class="cd-window"><div class="cd-strip" id="cd-s2"><div class="cd-digit">0</div><div class="cd-digit">1</div><div class="cd-digit">2</div><div class="cd-digit">3</div><div class="cd-digit">4</div><div class="cd-digit">5</div><div class="cd-digit">6</div><div class="cd-digit">7</div><div class="cd-digit">8</div><div class="cd-digit">9</div></div></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="section center-panel">
+            <h3>现场预约总量</h3>
+
+            <div class="ticker-container">
+                <div class="ticker-window">
+                    <div class="ticker-strip" id="digit-1">
+                        <div class="ticker-digit">0</div><div class="ticker-digit">1</div><div class="ticker-digit">2</div>
+                        <div class="ticker-digit">3</div><div class="ticker-digit">4</div><div class="ticker-digit">5</div>
+                        <div class="ticker-digit">6</div><div class="ticker-digit">7</div><div class="ticker-digit">8</div>
+                        <div class="ticker-digit">9</div>
+                        <div class="ticker-digit">0</div><div class="ticker-digit">1</div><div class="ticker-digit">2</div>
+                        <div class="ticker-digit">3</div><div class="ticker-digit">4</div><div class="ticker-digit">5</div>
+                        <div class="ticker-digit">6</div><div class="ticker-digit">7</div><div class="ticker-digit">8</div>
+                        <div class="ticker-digit">9</div>
+                    </div>
+                </div>
+
+                <div class="ticker-window">
+                    <div class="ticker-strip" id="digit-2">
+                         <div class="ticker-digit">0</div><div class="ticker-digit">1</div><div class="ticker-digit">2</div>
+                        <div class="ticker-digit">3</div><div class="ticker-digit">4</div><div class="ticker-digit">5</div>
+                        <div class="ticker-digit">6</div><div class="ticker-digit">7</div><div class="ticker-digit">8</div>
+                        <div class="ticker-digit">9</div>
+                        <div class="ticker-digit">0</div><div class="ticker-digit">1</div><div class="ticker-digit">2</div>
+                        <div class="ticker-digit">3</div><div class="ticker-digit">4</div><div class="ticker-digit">5</div>
+                        <div class="ticker-digit">6</div><div class="ticker-digit">7</div><div class="ticker-digit">8</div>
+                        <div class="ticker-digit">9</div>
+                    </div>
+                </div>
+
+                <div class="ticker-window">
+                    <div class="ticker-strip" id="digit-3">
+                         <div class="ticker-digit">0</div><div class="ticker-digit">1</div><div class="ticker-digit">2</div>
+                        <div class="ticker-digit">3</div><div class="ticker-digit">4</div><div class="ticker-digit">5</div>
+                        <div class="ticker-digit">6</div><div class="ticker-digit">7</div><div class="ticker-digit">8</div>
+                        <div class="ticker-digit">9</div>
+                        <div class="ticker-digit">0</div><div class="ticker-digit">1</div><div class="ticker-digit">2</div>
+                        <div class="ticker-digit">3</div><div class="ticker-digit">4</div><div class="ticker-digit">5</div>
+                        <div class="ticker-digit">6</div><div class="ticker-digit">7</div><div class="ticker-digit">8</div>
+                        <div class="ticker-digit">9</div>
+                    </div>
+                </div>
+
+                <div class="unit-text">万斤</div>
+            </div>
+        </div>
+
+        <div class="section right-panel">
+            <h2>最新预约信息</h2>
+            <div id="dealer-list"></div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io({ transports: ['polling'], upgrade: false });
+        const loadingDiv = document.getElementById('loading');
+
+        const overlay = document.getElementById('start-overlay');
+
+        let globalTimeLeft = 300;
+        let globalTimerInterval = null;
+        let hasStarted = false;
+
+        // ===== 倒计时滚轮翻页函数 =====
+        function updateCountdownDisplay(totalSeconds) {
+            let m = Math.floor(totalSeconds / 60);
+            let s = totalSeconds % 60;
+
+            let m1 = Math.floor(m / 10);
+            let m2 = m % 10;
+            let s1 = Math.floor(s / 10);
+            let s2 = s % 10;
+
+            document.getElementById('cd-m1').style.transform = `translateY(-${m1 * 10}%)`;
+            document.getElementById('cd-m2').style.transform = `translateY(-${m2 * 10}%)`;
+            document.getElementById('cd-s1').style.transform = `translateY(-${s1 * 10}%)`;
+            document.getElementById('cd-s2').style.transform = `translateY(-${s2 * 10}%)`;
+        }
+
+        // 初始化显示 05:00
+        updateCountdownDisplay(globalTimeLeft);
+
+        overlay.addEventListener('click', () => {
+            overlay.style.display = 'none';
+            if (window.AudioContext) { sound ??= new AudioContext(); sound.resume(); }
+
+        });
+
+        function startFiveMinuteTimer() {
+            globalTimerInterval = setInterval(() => {
+                globalTimeLeft--;
+
+                // 每秒钟更新倒计时滚轮
+                if (globalTimeLeft >= 0) {
+                    updateCountdownDisplay(globalTimeLeft);
+                }
+
+                if (globalTimeLeft === 20) {
+                    startTicker();
+                }
+
+                if (globalTimeLeft <= 0) {
+                    clearInterval(globalTimerInterval);
+
+                    playSound(1);
+                    stopTicker();
+                }
+            }, 1000);
+        }
+
+        let sound;
+        function playSound(volume) {
+            if (!sound) return;
+            const tone = sound.createOscillator();
+            const gain = sound.createGain();
+            tone.frequency.value = volume === 1 ? 880 : 560;
+            gain.gain.value = volume * 0.12;
+            gain.gain.exponentialRampToValueAtTime(0.001, sound.currentTime + 0.25);
+            tone.connect(gain).connect(sound.destination);
+            tone.start();
+            tone.stop(sound.currentTime + 0.26);
+        }
+
+        socket.on('connect', () => {
+            loadingDiv.innerText = "● 服务器已连接";
+            loadingDiv.style.color = "#008000";
+        });
+        socket.on('disconnect', () => {
+            loadingDiv.innerText = "● 连接断开";
+            loadingDiv.style.color = "red";
+        });
+
+        function getWanString(num) {
+            if (!num) return "000";
+            let wan = Math.round(num);
+            return wan.toString().padStart(3, '0');
+        }
+
+        let currentTotal = {{ initial_total }};
+        let isRolling = false;
+        let rollingInterval = null;
+
+        function setTickerPosition(targetStr) {
+            const digits = targetStr.split('');
+            const getPos = (num) => `translateY(-${num * 5}%)`;
+
+            document.querySelectorAll('.ticker-strip').forEach(el => {
+                el.style.filter = 'blur(0)';
+            });
+
+            document.getElementById('digit-1').style.transform = getPos(digits[0]);
+            document.getElementById('digit-2').style.transform = getPos(digits[1]);
+            document.getElementById('digit-3').style.transform = getPos(digits[2]);
+        }
+
+        function startTicker() {
+            if (isRolling) return;
+            isRolling = true;
+
+            const strips = document.querySelectorAll('.ticker-strip');
+            strips.forEach(strip => {
+                strip.style.transform = 'none';
+                strip.classList.add('rolling');
+            });
+
+            if (rollingInterval) clearInterval(rollingInterval);
+            rollingInterval = setInterval(() => {
+                playSound(0.3);
+            }, 2000);
+        }
+
+        function stopTicker() {
+            isRolling = false;
+
+            if (rollingInterval) clearInterval(rollingInterval);
+
+            const getPos = (num) => `translateY(-${num * 5}%)`;
+
+            const strips = [
+                document.getElementById('digit-1'),
+                document.getElementById('digit-2'),
+                document.getElementById('digit-3')
+            ];
+
+            const stopOrder = [2, 1, 0];
+
+            stopOrder.forEach((stripIndex, i) => {
+                const startDelay = i * 300;
+
+                setTimeout(() => {
+                    if (!hasStarted || globalTimeLeft > 0) return;
+                    const strip = strips[stripIndex];
+                    strip.classList.remove('rolling');
+                    strip.style.filter = 'blur(0)';
+                    void strip.offsetWidth;
+                    strip.style.transform = getPos(getWanString(currentTotal)[stripIndex]);
+                }, startDelay);
+            });
+        }
+
+        function refreshTotal(data) {
+            currentTotal = data.total;
+            if (!isRolling) setTickerPosition(getWanString(currentTotal));
+        }
+        socket.on('snapshot', refreshTotal);
+        setTickerPosition(getWanString(currentTotal));
+
+        let historyData = [];
+        let rotateTimer = null;
+        const listContainer = document.getElementById('dealer-list');
+
+        function renderTopItem(name, amount) {
+            const newItem = document.createElement('div');
+            newItem.className = 'list-item';
+
+            let wanAmount = parseFloat(Number(amount).toFixed(2));
+            for (const [cls, text] of [['item-name', name], ['item-amount', wanAmount + ' 万斤']]) {
+                const span = document.createElement('span');
+                span.className = cls;
+                span.textContent = text;
+                newItem.appendChild(span);
+            }
+
+            listContainer.insertBefore(newItem, listContainer.firstChild);
+            if (listContainer.children.length > 5) {
+                listContainer.removeChild(listContainer.lastChild);
+            }
+        }
+
+        function startRotateTimer() {
+            if (rotateTimer) clearInterval(rotateTimer);
+            rotateTimer = setInterval(() => {
+                if (historyData.length <= 5) return;
+                const oldItem = historyData.pop();
+                historyData.unshift(oldItem);
+                listContainer.replaceChildren();
+                historyData.slice(0, 5).reverse().forEach(item => renderTopItem(item.name, item.amount));
+            }, 2000);
+        }
+
+        function handleNewData(name, amount) {
+            const newData = { name: name, amount: amount };
+            historyData.unshift(newData);
+            renderTopItem(name, amount);
+            startRotateTimer();
+        }
+
+        socket.on('update_data', function(data) {
+
+            refreshTotal(data);
+
+            // 收到第一条数据时触发倒计时
+            if (!hasStarted) {
+                hasStarted = true;
+
+                startFiveMinuteTimer();
+            }
+
+            // 更新右侧列表（保持不变）
+            handleNewData(data.dealer, data.latest);
+        });
+
+        socket.on('reset_screen', function() {
+
+
+            currentTotal = 0;
+            historyData = [];
+            hasStarted = false;
+
+            if (rollingInterval) clearInterval(rollingInterval);
+            if (globalTimerInterval) clearInterval(globalTimerInterval);
+            if (rotateTimer) clearInterval(rotateTimer);
+            isRolling = false;
+
+            globalTimeLeft = 300;
+            updateCountdownDisplay(globalTimeLeft);
+
+            setTickerPosition("000");
+            document.querySelectorAll('.ticker-strip').forEach(strip => {
+                strip.classList.remove('rolling');
+                strip.style.filter = 'blur(0)';
+            });
+
+            listContainer.innerHTML = '';
+            overlay.style.display = 'flex';
+        });
+
+        startRotateTimer();
+    </script>
+</body>
+</html>
